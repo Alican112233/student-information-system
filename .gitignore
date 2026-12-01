@@ -1,0 +1,7 @@
+.env
+*.log
+build/
+bin/
+obj/
+.idea/
+.vscode/
