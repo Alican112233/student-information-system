@@ -40,8 +40,28 @@ The goal is to build a command-line Student Information System using PostgreSQL 
 
 ## Project Status
 
-**Current Phase:** Week 1 - Setup and Planning
+**Current Phase:** Week 2 - Docker and Bash
 
 ## Repository
 
 https://github.com/Alican112233/student-information-system
+
+## Docker Hub
+
+Application image: https://hub.docker.com/r/alican112233/sis-project-app
+
+```bash
+docker pull alican112233/sis-project-app:latest
+```
+
+## Quick Start
+
+```bash
+cp .env.example .env          # set APP_IMAGE and the database password
+./scripts/start.sh            # network + volume + PostgreSQL + app container
+./sis ping                    # check the app can reach the database
+./scripts/status.sh           # show containers, network, volume
+./scripts/stop.sh             # stop and remove containers (data is kept)
+```
+
+Docker Compose is not used; containers are orchestrated with the Bash scripts in `scripts/`.
