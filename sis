@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# sis - Host-side wrapper that forwards commands to the CLI inside the app container.
+#
+#   ./sis ping
+#   ./sis add --id 1001 --name Ali --surname Yilmaz --dept CSE --email ali@school.edu   (week 3)
+#
+# Requires the system to be running (./scripts/start.sh).
+
+set -euo pipefail
+
+# shellcheck source=SCRIPTDIR/scripts/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/common.sh"
+
+load_env 2>/dev/null
+require_docker
+
+if ! container_running "${APP_CONTAINER}"; then
+    log_error "App container ${APP_CONTAINER} is not running. Start the system first: ./scripts/start.sh"
+    exit 1
+fi
+
+# Allocate a TTY only when we are attached to one (so piping and CI still work).
+tty_flag=(-i)
+if [[ -t 0 && -t 1 ]]; then
+    tty_flag=(-it)
+fi
+
+exec docker exec "${tty_flag[@]}" "${APP_CONTAINER}" sis "$@"
