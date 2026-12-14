@@ -28,3 +28,25 @@ target_compile_options(sis_core PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(sis src/main.cpp)
 target_link_libraries(sis PRIVATE sis_core)
 target_compile_options(sis PRIVATE -Wall -Wextra -Wpedantic)
+
+# ---------- tests ----------
+# Unit tests run anywhere; integration tests need PostgreSQL (DB_* variables)
+# and are skipped otherwise. Run with:  ctest --test-dir build --output-on-failure
+option(SIS_BUILD_TESTS "Build unit and integration tests (needs GoogleTest)" ON)
+
+if(SIS_BUILD_TESTS)
+  find_package(GTest)
+  if(GTest_FOUND)
+    enable_testing()
+    include(GoogleTest)
+
+    add_executable(sis_tests
+      tests/test_validation.cpp
+      tests/test_repository.cpp
+    )
+    target_link_libraries(sis_tests PRIVATE sis_core GTest::gtest GTest::gtest_main)
+    gtest_discover_tests(sis_tests DISCOVERY_MODE PRE_TEST)
+  else()
+    message(STATUS "GoogleTest not found - tests are not built (apt install libgtest-dev)")
+  endif()
+endif()
