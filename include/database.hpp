@@ -10,7 +10,7 @@
 namespace sis {
 
 // Thin wrapper around a libpqxx connection.
-// Week 2: connection + health check. CRUD and transactions are added in week 3.
+// Owns the connection; StudentRepository uses it for the CRUD queries.
 class Database {
 public:
     explicit Database(const DbConfig& config);
