@@ -3,10 +3,34 @@
 #include <string>
 
 #include "errors.hpp"
+#include "logger.hpp"
 
 namespace sis {
 
 namespace {
+
+// Runs `body` inside one transaction:
+//   - body returns normally  -> COMMIT, logged as INFO
+//   - body throws            -> ROLLBACK, logged as WARN, exception re-thrown
+// Nothing is written to the table unless the whole body succeeded.
+template <typename Body>
+auto inTransaction(pqxx::connection& conn, const std::string& name, Body body) {
+    pqxx::work tx(conn, name);
+    try {
+        auto result = body(tx);
+        tx.commit();
+        logger::info(name + ": committed");
+        return result;
+    } catch (const std::exception& e) {
+        try {
+            tx.abort();  // explicit ROLLBACK
+        } catch (...) {
+            // the connection may already be broken; the server rolls back anyway
+        }
+        logger::warn(name + ": rolled back (" + e.what() + ")");
+        throw;
+    }
+}
 
 constexpr const char* kSelectColumns = "id, name, surname, department, email";
 
@@ -52,27 +76,26 @@ void StudentRepository::ensureSchema() {
 }
 
 void StudentRepository::add(const Student& s) {
-    pqxx::work tx(conn_, "add_student");
+    inTransaction(conn_, "add_student " + std::to_string(s.id), [&](pqxx::work& tx) {
+        if (idExists(tx, s.id)) {
+            throw DuplicateError("A student with ID " + std::to_string(s.id) + " already exists");
+        }
+        if (emailTaken(tx, s.email, s.id)) {
+            throw DuplicateError("E-mail " + s.email + " is already used by another student");
+        }
 
-    if (idExists(tx, s.id)) {
-        throw DuplicateError("A student with ID " + std::to_string(s.id) + " already exists");
-    }
-    if (emailTaken(tx, s.email, s.id)) {
-        throw DuplicateError("E-mail " + s.email + " is already used by another student");
-    }
-
-    try {
-        tx.exec_params(
-            "INSERT INTO students (id, name, surname, department, email) "
-            "VALUES ($1, $2, $3, $4, $5)",
-            s.id, s.name, s.surname, s.department, s.email);
-    } catch (const pqxx::unique_violation&) {
-        // Another client inserted the same ID/e-mail between our check and
-        // the INSERT. The constraint protects us; report it the same way.
-        throw DuplicateError("A student with this ID or e-mail already exists");
-    }
-
-    tx.commit();
+        try {
+            tx.exec_params(
+                "INSERT INTO students (id, name, surname, department, email) "
+                "VALUES ($1, $2, $3, $4, $5)",
+                s.id, s.name, s.surname, s.department, s.email);
+        } catch (const pqxx::unique_violation&) {
+            // Another client inserted the same ID/e-mail between our check and
+            // the INSERT. The constraint protects us; report it the same way.
+            throw DuplicateError("A student with this ID or e-mail already exists");
+        }
+        return true;
+    });
 }
 
 std::vector<Student> StudentRepository::list() {
@@ -99,40 +122,38 @@ std::optional<Student> StudentRepository::findById(int id) {
 }
 
 Student StudentRepository::update(int id, const StudentUpdate& changes) {
-    pqxx::work tx(conn_, "update_student");
+    return inTransaction(conn_, "update_student " + std::to_string(id), [&](pqxx::work& tx) {
+        // Lock the row so nobody else can change or delete it until we commit.
+        if (tx.exec_params("SELECT 1 FROM students WHERE id = $1 FOR UPDATE", id).empty()) {
+            throw NotFoundError("No student with ID " + std::to_string(id));
+        }
+        if (changes.email && emailTaken(tx, *changes.email, id)) {
+            throw DuplicateError("E-mail " + *changes.email + " is already used by another student");
+        }
 
-    // Lock the row so nobody else can change or delete it until we commit.
-    if (tx.exec_params("SELECT 1 FROM students WHERE id = $1 FOR UPDATE", id).empty()) {
-        throw NotFoundError("No student with ID " + std::to_string(id));
-    }
-    if (changes.email && emailTaken(tx, *changes.email, id)) {
-        throw DuplicateError("E-mail " + *changes.email + " is already used by another student");
-    }
-
-    // COALESCE keeps the old value when the parameter is NULL (field not given).
-    const pqxx::result rows = tx.exec_params(
-        std::string("UPDATE students SET "
-                    "  name       = COALESCE($2, name),"
-                    "  surname    = COALESCE($3, surname),"
-                    "  department = COALESCE($4, department),"
-                    "  email      = COALESCE($5, email),"
-                    "  updated_at = now() "
-                    "WHERE id = $1 RETURNING ") + kSelectColumns,
-        id, changes.name, changes.surname, changes.department, changes.email);
-
-    tx.commit();
-    return rowToStudent(rows[0]);
+        // COALESCE keeps the old value when the parameter is NULL (field not given).
+        const pqxx::result rows = tx.exec_params(
+            std::string("UPDATE students SET "
+                        "  name       = COALESCE($2, name),"
+                        "  surname    = COALESCE($3, surname),"
+                        "  department = COALESCE($4, department),"
+                        "  email      = COALESCE($5, email),"
+                        "  updated_at = now() "
+                        "WHERE id = $1 RETURNING ") + kSelectColumns,
+            id, changes.name, changes.surname, changes.department, changes.email);
+        return rowToStudent(rows[0]);
+    });
 }
 
 Student StudentRepository::remove(int id) {
-    pqxx::work tx(conn_, "delete_student");
-    const pqxx::result rows = tx.exec_params(
-        std::string("DELETE FROM students WHERE id = $1 RETURNING ") + kSelectColumns, id);
-    if (rows.empty()) {
-        throw NotFoundError("No student with ID " + std::to_string(id));
-    }
-    tx.commit();
-    return rowToStudent(rows[0]);
+    return inTransaction(conn_, "delete_student " + std::to_string(id), [&](pqxx::work& tx) {
+        const pqxx::result rows = tx.exec_params(
+            std::string("DELETE FROM students WHERE id = $1 RETURNING ") + kSelectColumns, id);
+        if (rows.empty()) {
+            throw NotFoundError("No student with ID " + std::to_string(id));
+        }
+        return rowToStudent(rows[0]);
+    });
 }
 
 long StudentRepository::count() {

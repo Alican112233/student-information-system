@@ -18,6 +18,8 @@ add_library(sis_core STATIC
   src/database.cpp
   src/cli_args.cpp
   src/student_repository.cpp
+  src/validation.cpp
+  src/logger.cpp
 )
 target_include_directories(sis_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(sis_core PUBLIC PkgConfig::PQXX)

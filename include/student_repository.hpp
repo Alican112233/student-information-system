@@ -16,6 +16,7 @@ namespace sis {
 //   - tx.commit() is called only when everything succeeded,
 //   - if anything throws before commit, the transaction is rolled back,
 //     so the table is never left half-changed.
+// Every commit and rollback is written to the log file (see logger.hpp).
 class StudentRepository {
 public:
     explicit StudentRepository(pqxx::connection& conn);

@@ -5,9 +5,15 @@
 //   sis list
 //   sis update --id 1001 --email ali.yilmaz@school.edu
 //   sis delete --id 1001
+//   sis log    [--lines 20]
+//
+// Input is validated before anything is sent to the database, and every
+// command, commit, rollback and error is written to the log file.
 
 #include <algorithm>
+#include <deque>
 #include <exception>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -18,8 +24,10 @@
 #include "config.hpp"
 #include "database.hpp"
 #include "errors.hpp"
+#include "logger.hpp"
 #include "student.hpp"
 #include "student_repository.hpp"
+#include "validation.hpp"
 
 namespace {
 
@@ -32,6 +40,7 @@ constexpr int kExitUsage = 2;
 constexpr int kExitNotFound = 3;
 constexpr int kExitConnection = 4;
 constexpr int kExitSql = 5;
+constexpr int kExitValidation = 6;
 constexpr int kExitDuplicate = 7;
 
 void printUsage() {
@@ -47,11 +56,13 @@ void printUsage() {
         "  update  --id N [--name TEXT] [--surname TEXT] [--dept TEXT] [--email TEXT]\n"
         "                         Change one or more fields of a student\n"
         "  delete  --id N         Delete a student\n"
+        "  log     [--lines N]    Show the last N lines of the log file (default 20)\n"
         "  ping                   Check the connection to PostgreSQL\n"
         "  --version              Show version\n"
         "  -h, --help             Show this help\n"
         "\n"
-        "Connection settings are read from DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD.\n";
+        "Connection settings are read from DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD.\n"
+        "Log file: SIS_LOG_FILE (default logs/sis.log).\n";
 }
 
 // Number of characters shown on screen (UTF-8 aware, so "Şahin" counts as 5).
@@ -139,9 +150,11 @@ int cmdAdd(const std::vector<std::string>& args) {
     s.surname = sis::requireOption(opts, "surname");
     s.department = sis::requireOption(opts, "dept");
     s.email = sis::requireOption(opts, "email");
+    s = sis::validateStudent(s);  // throws ValidationError before touching the DB
 
     Session session;
     session.repo.add(s);
+    sis::logger::info("add: student " + std::to_string(s.id) + " (" + s.email + ") added");
     std::cout << "Student added:\n";
     printStudent(s);
     return kExitOk;
@@ -151,6 +164,7 @@ int cmdList(const std::vector<std::string>& args) {
     sis::parseOptions(args, {});  // list takes no options
     Session session;
     const auto students = session.repo.list();
+    sis::logger::info("list: " + std::to_string(students.size()) + " student(s) listed");
     if (students.empty()) {
         std::cout << "No students found.\n";
         return kExitOk;
@@ -162,7 +176,7 @@ int cmdList(const std::vector<std::string>& args) {
 
 int cmdUpdate(const std::vector<std::string>& args) {
     const auto opts = sis::parseOptions(args, {"id", "name", "surname", "dept", "email"});
-    const int id = sis::parseId(sis::requireOption(opts, "id"));
+    const int id = sis::validateId(sis::parseId(sis::requireOption(opts, "id")));
 
     sis::StudentUpdate changes;
     if (opts.count("name")) changes.name = opts.at("name");
@@ -172,9 +186,11 @@ int cmdUpdate(const std::vector<std::string>& args) {
     if (changes.empty()) {
         throw sis::UsageError("Nothing to update. Give at least one of --name, --surname, --dept, --email");
     }
+    changes = sis::validateUpdate(changes);
 
     Session session;
     const sis::Student updated = session.repo.update(id, changes);
+    sis::logger::info("update: student " + std::to_string(id) + " updated");
     std::cout << "Student updated:\n";
     printStudent(updated);
     return kExitOk;
@@ -182,13 +198,56 @@ int cmdUpdate(const std::vector<std::string>& args) {
 
 int cmdDelete(const std::vector<std::string>& args) {
     const auto opts = sis::parseOptions(args, {"id"});
-    const int id = sis::parseId(sis::requireOption(opts, "id"));
+    const int id = sis::validateId(sis::parseId(sis::requireOption(opts, "id")));
 
     Session session;
     const sis::Student deleted = session.repo.remove(id);
+    sis::logger::info("delete: student " + std::to_string(id) + " deleted");
     std::cout << "Student deleted: " << deleted.id << " " << deleted.name << " "
               << deleted.surname << "\n";
     return kExitOk;
+}
+
+int cmdLog(const std::vector<std::string>& args) {
+    const auto opts = sis::parseOptions(args, {"lines"});
+    const int lines = opts.count("lines") ? sis::parseId(opts.at("lines")) : 20;
+
+    std::ifstream in(sis::logger::file());
+    if (!in) {
+        std::cout << "No log file yet (" << sis::logger::file() << ").\n";
+        return kExitOk;
+    }
+    std::deque<std::string> last;
+    for (std::string line; std::getline(in, line);) {
+        last.push_back(line);
+        if (static_cast<int>(last.size()) > lines) {
+            last.pop_front();
+        }
+    }
+    for (const auto& line : last) {
+        std::cout << line << "\n";
+    }
+    return kExitOk;
+}
+
+// Command line as one string, for the log ("add --id 1001 ...").
+std::string joinArgs(int argc, char* argv[]) {
+    std::string text;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        text += (i > 1 ? " " : "") + (arg.find(' ') != std::string::npos ? "\"" + arg + "\"" : arg);
+    }
+    return text;
+}
+
+// Prints the message for the user and writes it to the log.
+int fail(int code, const std::string& message, bool showHelpHint = false) {
+    std::cerr << "Error: " << message << "\n";
+    if (showHelpHint) {
+        std::cerr << "Run 'sis --help' for usage.\n";
+    }
+    sis::logger::error(message + " (exit " + std::to_string(code) + ")");
+    return code;
 }
 
 }  // namespace
@@ -211,32 +270,29 @@ int main(int argc, char* argv[]) {
             std::cout << "sis " << kVersion << "\n";
             return kExitOk;
         }
+        if (command == "log") return cmdLog(args);
+
+        sis::logger::info("command: sis " + joinArgs(argc, argv));
         if (command == "ping") return cmdPing();
         if (command == "add") return cmdAdd(args);
         if (command == "list") return cmdList(args);
         if (command == "update") return cmdUpdate(args);
         if (command == "delete") return cmdDelete(args);
 
-        std::cerr << "Unknown command: " << command << "\n\n";
-        printUsage();
-        return kExitUsage;
+        return fail(kExitUsage, "Unknown command '" + command + "'", true);
     } catch (const sis::UsageError& e) {
-        std::cerr << "Error: " << e.what() << "\nRun 'sis --help' for usage.\n";
-        return kExitUsage;
+        return fail(kExitUsage, e.what(), true);
+    } catch (const sis::ValidationError& e) {
+        return fail(kExitValidation, e.what());
     } catch (const sis::NotFoundError& e) {
-        std::cerr << "Error: " << e.what() << "\n";
-        return kExitNotFound;
+        return fail(kExitNotFound, e.what());
     } catch (const sis::DuplicateError& e) {
-        std::cerr << "Error: " << e.what() << "\n";
-        return kExitDuplicate;
+        return fail(kExitDuplicate, e.what());
     } catch (const pqxx::broken_connection& e) {
-        std::cerr << "Error: cannot connect to the database: " << e.what() << "\n";
-        return kExitConnection;
+        return fail(kExitConnection, std::string("cannot connect to the database: ") + e.what());
     } catch (const pqxx::sql_error& e) {
-        std::cerr << "Error: database error: " << e.what() << "\n";
-        return kExitSql;
+        return fail(kExitSql, std::string("database error: ") + e.what());
     } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << "\n";
-        return kExitError;
+        return fail(kExitError, e.what());
     }
 }
