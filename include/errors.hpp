@@ -17,6 +17,12 @@ public:
     using SisError::SisError;
 };
 
+// Input is syntactically fine but not acceptable (bad e-mail, empty name, ...).
+class ValidationError : public SisError {
+public:
+    using SisError::SisError;
+};
+
 // The requested student does not exist.
 class NotFoundError : public SisError {
 public:
