@@ -16,18 +16,47 @@ jobs:
         run: shellcheck scripts/*.sh sis
 
   build:
-    name: Build C++ app
+    name: Build and test C++ app
     runs-on: ubuntu-24.04
+    # Real PostgreSQL for the integration tests
+    services:
+      postgres:
+        image: postgres:latest
+        env:
+          POSTGRES_USER: sis_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: sis_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sis_user -d sis_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: sis_db
+      DB_USER: sis_user
+      DB_PASSWORD: ci_password
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libpqxx-dev
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libpqxx-dev libgtest-dev
       - name: Configure and build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSIS_BUILD_TESTS=ON
           cmake --build build -j"$(nproc)"
-      - name: Smoke test
-        run: ./build/sis --version
+      - name: Run unit and integration tests
+        run: ctest --test-dir build --output-on-failure
+      - name: CLI smoke test (add / list / update / delete)
+        run: |
+          ./build/sis --version
+          ./build/sis add --id 1001 --name Ali --surname Yilmaz --dept CSE --email ali@school.edu
+          ./build/sis list
+          ./build/sis update --id 1001 --email ali.yilmaz@school.edu
+          ./build/sis delete --id 1001
+          ./build/sis log
 
   docker-image:
     name: Docker image builds

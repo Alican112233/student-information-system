@@ -6,3 +6,5 @@ obj/
 .idea/
 .vscode/
 cmake-build-*/
+logs/
+test-logs/

@@ -2,7 +2,9 @@
 # sis - Host-side wrapper that forwards commands to the CLI inside the app container.
 #
 #   ./sis ping
-#   ./sis add --id 1001 --name Ali --surname Yilmaz --dept CSE --email ali@school.edu   (week 3)
+#   ./sis add --id 1001 --name Ali --surname Yilmaz --dept CSE --email ali@school.edu
+#   ./sis list
+#   ./sis log
 #
 # Requires the system to be running (./scripts/start.sh).
 
