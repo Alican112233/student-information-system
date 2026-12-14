@@ -64,7 +64,7 @@ load_env() {
     : "${DB_PORT:=5432}"
     : "${DB_HOST_PORT:=}"
     : "${APP_IMAGE:=your-dockerhub-username/sis-project-app}"
-    : "${APP_VERSION:=v0.2}"
+    : "${APP_VERSION:=v0.3}"
     : "${DB_READY_TIMEOUT:=60}"
 }
 
