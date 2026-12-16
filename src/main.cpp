@@ -31,7 +31,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.3.0";
+constexpr const char* kVersion = "1.0.0";
 
 // Exit codes (documented in MANUAL.md)
 constexpr int kExitOk = 0;
