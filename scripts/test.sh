@@ -11,7 +11,7 @@
 #
 # Usage: ./scripts/test.sh [-h|--help]
 
-set -euo pipefail
+set -Eeuo pipefail
 
 # shellcheck source=SCRIPTDIR/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
