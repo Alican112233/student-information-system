@@ -36,7 +36,7 @@ load_env() {
     fi
     if [[ -f "${env_file}" ]]; then
         # Read KEY=VALUE lines. Variables already set in the shell win over the
-        # file, so one-off overrides work:  APP_VERSION=v0.3 ./scripts/push.sh
+        # file, so one-off overrides work:  APP_VERSION=v1.0 ./scripts/push.sh
         local line key value
         while IFS= read -r line || [[ -n "${line}" ]]; do
             line="${line%$'\r'}"                       # tolerate Windows line endings
@@ -67,7 +67,7 @@ load_env() {
     : "${DB_PORT:=5432}"
     : "${DB_HOST_PORT:=}"
     : "${APP_IMAGE:=your-dockerhub-username/sis-project-app}"
-    : "${APP_VERSION:=v0.3}"
+    : "${APP_VERSION:=v1.0}"
     : "${DB_READY_TIMEOUT:=60}"
 }
 
