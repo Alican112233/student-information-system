@@ -7,7 +7,7 @@
 #
 # Usage: ./scripts/stop.sh [-h|--help]
 
-set -euo pipefail
+set -Eeuo pipefail
 
 # shellcheck source=SCRIPTDIR/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -19,16 +19,6 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     exit 0
 fi
 
-remove_network() {
-    if network_exists "${NETWORK_NAME}"; then
-        log_info "Removing network ${NETWORK_NAME}..."
-        docker network rm "${NETWORK_NAME}" >/dev/null
-        log_ok "Network ${NETWORK_NAME} removed."
-    else
-        log_info "Network ${NETWORK_NAME} does not exist, skipping."
-    fi
-}
-
 main() {
     load_env
     require_docker
@@ -36,7 +26,7 @@ main() {
     # App first, so nothing is still talking to the DB.
     remove_container "${APP_CONTAINER}"
     remove_container "${DB_CONTAINER}"
-    remove_network
+    remove_network "${NETWORK_NAME}"
 
     if volume_exists "${VOLUME_NAME}"; then
         log_info "Volume ${VOLUME_NAME} kept (run ./scripts/reset.sh to delete data)."
