@@ -6,7 +6,7 @@
 #
 # Usage: ./scripts/push.sh [version]      e.g. ./scripts/push.sh v0.2
 
-set -euo pipefail
+set -Eeuo pipefail
 
 # shellcheck source=SCRIPTDIR/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"

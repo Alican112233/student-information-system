@@ -14,11 +14,14 @@ log_ok()    { printf '\033[0;32m[ OK ]\033[0m  %s\n' "$*"; }
 log_warn()  { printf '\033[0;33m[WARN]\033[0m  %s\n' "$*" >&2; }
 log_error() { printf '\033[0;31m[FAIL]\033[0m  %s\n' "$*" >&2; }
 
-# Called by the ERR trap in each script.
+# Called by the ERR trap in each script. The scripts use "set -E" so the trap
+# also fires for commands that fail inside functions.
 on_error() {
     local exit_code=$?
     local line_no=${1:-unknown}
-    log_error "$(basename "$0") failed at line ${line_no} (exit code ${exit_code})."
+    # BASH_SOURCE[1] is the file the failing line is in (a script or common.sh).
+    local source_file="${BASH_SOURCE[1]:-$0}"
+    log_error "$(basename "$0") failed at ${source_file##*/}:${line_no} (exit code ${exit_code})."
     exit "${exit_code}"
 }
 
@@ -33,7 +36,7 @@ load_env() {
     fi
     if [[ -f "${env_file}" ]]; then
         # Read KEY=VALUE lines. Variables already set in the shell win over the
-        # file, so one-off overrides work:  APP_VERSION=v0.3 ./scripts/push.sh
+        # file, so one-off overrides work:  APP_VERSION=v1.0 ./scripts/push.sh
         local line key value
         while IFS= read -r line || [[ -n "${line}" ]]; do
             line="${line%$'\r'}"                       # tolerate Windows line endings
@@ -64,7 +67,7 @@ load_env() {
     : "${DB_PORT:=5432}"
     : "${DB_HOST_PORT:=}"
     : "${APP_IMAGE:=your-dockerhub-username/sis-project-app}"
-    : "${APP_VERSION:=v0.2}"
+    : "${APP_VERSION:=v1.0}"
     : "${DB_READY_TIMEOUT:=60}"
 }
 
@@ -98,5 +101,29 @@ remove_container() {
         log_ok "Container ${name} removed."
     else
         log_info "Container ${name} does not exist, skipping."
+    fi
+}
+
+# Removes a network if it exists. Safe to call repeatedly.
+remove_network() {
+    local name="$1"
+    if network_exists "${name}"; then
+        log_info "Removing network ${name}..."
+        docker network rm "${name}" >/dev/null
+        log_ok "Network ${name} removed."
+    else
+        log_info "Network ${name} does not exist, skipping."
+    fi
+}
+
+# Removes a volume (and the data in it) if it exists. Safe to call repeatedly.
+remove_volume() {
+    local name="$1"
+    if volume_exists "${name}"; then
+        log_info "Removing volume ${name}..."
+        docker volume rm "${name}" >/dev/null
+        log_ok "Volume ${name} removed."
+    else
+        log_info "Volume ${name} does not exist, skipping."
     fi
 }
